@@ -354,7 +354,7 @@ img.missing{opacity:0}
 
 <script>
 {
-const APPV='3';
+const APPV='4';
 const COLORS=[['none','なし'],['yellow','黄'],['pink','ピンク'],['blue','青'],['green','緑'],['purple','紫']];
 const LS='memo.notes.v1',LV='memo.view.v1',LK='memo.skin.v1';
 const SKINS=[['basic','ベーシック','すっきり白と青'],['sakura','さくら','やわらかな丸文字'],['sora','そら','水色と丸文字'],['lavender','ラベンダー','薄紫でやさしく'],['washi','和紙','明朝体と藍色'],['night','ナイト','目にやさしい暗色']];
@@ -942,7 +942,7 @@ function closeNote(fromPop){
     }
   }
   openSnap=null;
-  if(!fromPop&&history.state?.ed)history.back();
+  if(!fromPop&&history.state?.ed)goBack();
   render();
 }
 function paint(){
@@ -1010,7 +1010,34 @@ $('#redo').addEventListener('click',()=>{
   const p=fut.pop();hist.push(p);applySnap(p);
 });
 $('#back').addEventListener('click',()=>closeNote());
-window.addEventListener('popstate',()=>{closeVw();if(closeSheet())return;if(sel){endSel(true);return}if(cur)closeNote(true)});
+/* ---------- Android back button ----------
+   The history holds: start page, a guard entry ({g:1}) while on the list, and {ed:1}/{sel:1} above it.
+   Chrome skips history entries added without a tap, so the guard is (re)added on the next touch. */
+let skipPop=0,exitArmed=false;
+function goBack(){skipPop++;history.back()}
+function guard(){
+  if(cur){if(!history.state?.ed)history.pushState({ed:1},'');return}
+  if(sel){if(!history.state?.sel)history.pushState({sel:1},'');return}
+  if(!history.state?.g)history.pushState({g:1},'');
+}
+document.addEventListener('pointerdown',()=>{if(exitArmed){exitArmed=false;$('#toast').classList.remove('show')}guard()},true);
+document.addEventListener('keydown',e=>{if(!e.isComposing)guard()},true);
+window.addEventListener('popstate',()=>{
+  if(skipPop){skipPop--;return}
+  // dialogs and sheets close first
+  if($('#dlg').classList.contains('open')){$('#dlgn').click();guard();return}
+  const vw=closeVw(),sh=closeSheet();
+  if(vw||sh){guard();return}
+  if(sel){endSel(true);return}
+  if(cur){closeNote(true);return}
+  if(history.state?.g)return;
+  // on the list: show everything before leaving the app
+  if(filter!=='all'||query){
+    filter='all';query='';$('#q').value='';$('#qx').classList.remove('show');render();window.scrollTo({top:0});guard();return;
+  }
+  exitArmed=true;
+  toast('もう一度押すとアプリを閉じます');
+});
 $('#pinb').addEventListener('click',()=>{cur.pinned=!cur.pinned;touch(cur,true);paint();toast(cur.pinned?'ピン留めしました':'ピンを外しました')});
 
 /* ---------- sheet / dialog / toast ---------- */
@@ -1305,7 +1332,7 @@ function paintSel(){
   selUI();
 }
 function startSel(id){sel=new Set([id]);history.pushState({sel:1},'');paintSel()}
-function endSel(fromPop){if(!sel)return;sel=null;if(!fromPop&&history.state?.sel)history.back();paintSel()}
+function endSel(fromPop){if(!sel)return;sel=null;if(!fromPop&&history.state?.sel)goBack();paintSel()}
 function toggleSel(id){sel.has(id)?sel.delete(id):sel.add(id);if(!sel.size){endSel();return}paintSel()}
 function selUI(){
   document.body.classList.toggle('selecting',!!sel);
@@ -1343,7 +1370,7 @@ $('#trashbar').addEventListener('click',async e=>{
   for(const n of Object.values(notes))if(n.deleted)purge(n.id);
   render();
 });
-$('#chips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;if(sel){sel=null;if(history.state?.sel)history.back()}filter=c.dataset.f;render();window.scrollTo({top:0})});
+$('#chips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;if(sel){sel=null;if(history.state?.sel)goBack()}filter=c.dataset.f;render();window.scrollTo({top:0})});
 $('#q').addEventListener('input',e=>{query=e.target.value.trim();$('#qx').classList.toggle('show',!!e.target.value);render()});
 $('#qx').addEventListener('click',e=>{e.preventDefault();$('#q').value='';query='';$('#qx').classList.remove('show');render();$('#q').focus()});
 $('#view').addEventListener('click',()=>{view=view==='grid'?'list':'grid';try{localStorage.setItem(LV,view)}catch(e){}render()});
@@ -1374,7 +1401,7 @@ window.memoRelayout=relayout;
 seedHist();
 render();
 connect();
-takeShare();
+takeShare().finally(guard);
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
   // a new version took over: reload when nothing is being edited
