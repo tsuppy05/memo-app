@@ -354,6 +354,7 @@ img.missing{opacity:0}
 
 <script>
 {
+const APPV='3';
 const COLORS=[['none','なし'],['yellow','黄'],['pink','ピンク'],['blue','青'],['green','緑'],['purple','紫']];
 const LS='memo.notes.v1',LV='memo.view.v1',LK='memo.skin.v1';
 const SKINS=[['basic','ベーシック','すっきり白と青'],['sakura','さくら','やわらかな丸文字'],['sora','そら','水色と丸文字'],['lavender','ラベンダー','薄紫でやさしく'],['washi','和紙','明朝体と藍色'],['night','ナイト','目にやさしい暗色']];
@@ -600,9 +601,21 @@ const ACCHTML=()=>!BE?.configured?'':'<h4>アカウント</h4>'+(BE.user
 async function doLogin(){
   if(!BE?.configured)return;
   if(!navigator.onLine){toast('オフラインのためログインできません');return}
-  try{await BE.signIn()}
-  catch(e){if(!/popup-closed|cancelled-popup/.test(e?.code||''))toast('ログインできませんでした（'+(e?.code||'エラー').replace('auth/','')+'）')}
+  const t0=Date.now();
+  try{await BE.signIn();return}
+  catch(e){
+    const code=(e?.code||e?.message||'エラー').replace('auth/','');
+    if(/cancelled-popup/.test(code))return;
+    // closed by the user after a while: they chose not to sign in
+    if(/popup-closed/.test(code)&&Date.now()-t0>4000)return;
+    loginFailed(code);
+  }
 }
+async function loginFailed(code){
+  if(await ask('ログイン画面を開けませんでした','（'+code+'）画面を切り替える方法でログインしますか？ うまくいかない場合は、Chromeでこのページを開いてログインしてください。'))
+    BE.signIn(true).catch(e=>toast('ログインできませんでした（'+String(e?.code||e).replace('auth/','')+'）'));
+}
+addEventListener('memo-auth-error',e=>loginFailed(String(e.detail).replace('auth/','')));
 async function doLogout(){
   if(!(await ask('ログアウトしますか？','この端末のメモは残ります。ほかの端末との同期は止まります。')))return;
   closeSheet();await BE.signOut();
@@ -1005,7 +1018,7 @@ function openSheet(html){$('#sheet').innerHTML='<div class="grip"></div>'+html;$
 function closeSheet(){const o=$('#sheet').classList.contains('open');$('#sheet').classList.remove('open');$('#scrim').classList.remove('open');return o}
 $('#scrim').addEventListener('click',closeSheet);
 const BKI={dl:'<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',txt:'<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg>',up:'<svg viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></svg>'};
-const BKHTML=()=>`<h4>バックアップ</h4><div class="bk"><button data-bk="json">${BKI.dl}すべてのメモを書き出す（バックアップ用）</button><button data-bk="txt">${BKI.txt}テキストで書き出す（読む用）</button><button data-bk="imp">${BKI.up}バックアップから読み込む</button></div><p class="bknote">バックアップには画像も入ります。前のメモ帳（claude.ai）で書き出したファイルも読み込めます。</p>`;
+const BKHTML=()=>`<h4>バックアップ</h4><div class="bk"><button data-bk="json">${BKI.dl}すべてのメモを書き出す（バックアップ用）</button><button data-bk="txt">${BKI.txt}テキストで書き出す（読む用）</button><button data-bk="imp">${BKI.up}バックアップから読み込む</button></div><p class="bknote">バックアップには画像も入ります。前のメモ帳（claude.ai）で書き出したファイルも読み込めます。</p><p class="bknote" style="text-align:center">バージョン ${APPV}</p>`;
 $('#skinb').addEventListener('click',()=>{
   openSheet('<h4>文字の大きさ</h4><div class="fzs">'+FZ.map(([v,l,px])=>`<button class="fz" data-fz="${v}" aria-pressed="${fz===v}"><b style="font-size:${px}px">あ</b><small>${l}</small></button>`).join('')+'</div><p class="fzp">買い物リストを作って、週末の予定もメモしておく。</p><h4>背景色</h4><div class="bgs">'+BGS.map(([k,l,c])=>`<button class="bgo" data-bg="${k}" aria-pressed="${bg===k}"><span style="${c?'background:'+c:''}" class="${c?'':'auto'}"></span><small>${l}</small></button>`).join('')+'</div><h4>テーマ</h4><div class="skins">'+SKINS.map(([k,l,d])=>`<button class="sk" data-sk="${k}" ${k==='basic'?'':`data-skin="${k}"`} aria-pressed="${skin===k}"><b>${l}<i></i></b><span class="mini"><span><em></em></span><span><em></em></span><span><em></em></span></span><small>${d}</small></button>`).join('')+'</div>'+BKHTML());
   $('#sheet .grip').insertAdjacentHTML('afterend',ACCHTML());
@@ -1362,7 +1375,13 @@ seedHist();
 render();
 connect();
 takeShare();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
+  // a new version took over: reload when nothing is being edited
+  let had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had){had=true;return}
+    const go=()=>{if(!cur&&!$('#sheet').classList.contains('open')&&!$('#dlg').classList.contains('open'))location.reload();else setTimeout(go,3000)};go()});
+}
 setInterval(()=>{if(synced||(BE&&!BE.user))autoPurge()},36e5);
 }
 </script>

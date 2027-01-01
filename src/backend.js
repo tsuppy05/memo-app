@@ -4,7 +4,7 @@
 // Images are also kept in IndexedDB on this device, so they show without a connection
 // and can be taken before signing in.
 import {initializeApp} from 'firebase/app';
-import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut as fbSignOut} from 'firebase/auth';
+import {initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut as fbSignOut} from 'firebase/auth';
 import {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, getDoc, onSnapshot} from 'firebase/firestore';
 
 /* ---------- images on this device ---------- */
@@ -61,6 +61,8 @@ if (cfg && cfg.apiKey) {
       authCbs.forEach(f => f(user));
       if (user) uploadPending().catch(() => {});
     });
+    // after a sign-in that left the page, report a failure to the page
+    getRedirectResult(auth).catch(e => setTimeout(() => window.dispatchEvent(new CustomEvent('memo-auth-error', {detail: e?.code || String(e)})), 500));
   } catch (e) { console.error(e); auth = fs = null; }
 }
 
@@ -86,9 +88,11 @@ window.memoBackend = {
   configured: !!auth,
   get user() { return user; },
   onAuth(f) { authCbs.push(f); if (!auth) f(null); },
-  async signIn() {
+  // popup first; redirect when asked for or when a popup cannot be used here
+  async signIn(redirect) {
     const p = new GoogleAuthProvider();
     p.setCustomParameters({prompt: 'select_account'});
+    if (redirect) return signInWithRedirect(auth, p);
     try { await signInWithPopup(auth, p); }
     catch (e) {
       if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment') return signInWithRedirect(auth, p);

@@ -1,5 +1,5 @@
 // Offline support and the Android share target.
-const V = 'memo-v2';
+const V = 'memo-v3';
 const CORE = ['./', 'index.html', 'backend.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const FONTS = 'memo-fonts';
 
@@ -29,7 +29,8 @@ async function share(req) {
 async function own(req) {
   const c = await caches.open(V);
   try {
-    const r = await Promise.race([fetch(req), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
+    // no-cache: always ask the server whether the file changed (GitHub Pages lets browsers keep files 10 minutes)
+    const r = await Promise.race([fetch(req, {cache: 'no-cache'}), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
     if (r.ok) c.put(req, r.clone());
     return r;
   } catch (e) {
