@@ -354,7 +354,7 @@ img.missing{opacity:0}
 
 <script>
 {
-const APPV='4';
+const APPV='5';
 const COLORS=[['none','なし'],['yellow','黄'],['pink','ピンク'],['blue','青'],['green','緑'],['purple','紫']];
 const LS='memo.notes.v1',LV='memo.view.v1',LK='memo.skin.v1';
 const SKINS=[['basic','ベーシック','すっきり白と青'],['sakura','さくら','やわらかな丸文字'],['sora','そら','水色と丸文字'],['lavender','ラベンダー','薄紫でやさしく'],['washi','和紙','明朝体と藍色'],['night','ナイト','目にやさしい暗色']];
@@ -1011,32 +1011,41 @@ $('#redo').addEventListener('click',()=>{
 });
 $('#back').addEventListener('click',()=>closeNote());
 /* ---------- Android back button ----------
-   The history holds: start page, a guard entry ({g:1}) while on the list, and {ed:1}/{sel:1} above it.
-   Chrome skips history entries added without a tap, so the guard is (re)added on the next touch. */
-let skipPop=0,exitArmed=false;
+   Chrome on Android hands the back button to a CloseWatcher first, even before the user has touched
+   the page. One is kept ready at all times; each press closes one layer (dialog, sheet, selection,
+   note, filter) and the last one asks for a second press before the app closes.
+   Without CloseWatcher, history entries do the same: the start page, a guard entry ({g:1}) on the list,
+   and {ed:1}/{sel:1} above it (Chrome skips entries added before the first touch). */
+const CW='CloseWatcher' in window;
+let skipPop=0,exitArmed=false,cw=null;
 function goBack(){skipPop++;history.back()}
+function backStep(fromPop){
+  if($('#dlg').classList.contains('open')){$('#dlgn').click();return true}
+  const vw=closeVw(),sh=closeSheet();
+  if(vw||sh)return true;
+  if(sel){endSel(fromPop);return true}
+  if(cur){closeNote(fromPop);return true}
+  if(filter!=='all'||query){filter='all';query='';$('#q').value='';$('#qx').classList.remove('show');render();window.scrollTo({top:0});return true}
+  return false;
+}
+function armExit(){exitArmed=true;toast('もう一度押すとアプリを閉じます')}
+function arm(){
+  if(!CW||cw||exitArmed)return;
+  try{cw=new CloseWatcher();cw.onclose=()=>{cw=null;if(backStep(false))arm();else armExit()}}catch(e){cw=null}
+}
 function guard(){
   if(cur){if(!history.state?.ed)history.pushState({ed:1},'');return}
   if(sel){if(!history.state?.sel)history.pushState({sel:1},'');return}
-  if(!history.state?.g)history.pushState({g:1},'');
+  if(!CW&&!history.state?.g)history.pushState({g:1},'');
 }
-document.addEventListener('pointerdown',()=>{if(exitArmed){exitArmed=false;$('#toast').classList.remove('show')}guard()},true);
-document.addEventListener('keydown',e=>{if(!e.isComposing)guard()},true);
+function touched(){if(exitArmed){exitArmed=false;$('#toast').classList.remove('show')}guard();arm()}
+document.addEventListener('pointerdown',touched,true);
+document.addEventListener('keydown',e=>{if(!e.isComposing&&e.key!=='Escape')touched()},true);
 window.addEventListener('popstate',()=>{
   if(skipPop){skipPop--;return}
-  // dialogs and sheets close first
-  if($('#dlg').classList.contains('open')){$('#dlgn').click();guard();return}
-  const vw=closeVw(),sh=closeSheet();
-  if(vw||sh){guard();return}
-  if(sel){endSel(true);return}
-  if(cur){closeNote(true);return}
-  if(history.state?.g)return;
-  // on the list: show everything before leaving the app
-  if(filter!=='all'||query){
-    filter='all';query='';$('#q').value='';$('#qx').classList.remove('show');render();window.scrollTo({top:0});guard();return;
-  }
-  exitArmed=true;
-  toast('もう一度押すとアプリを閉じます');
+  if(backStep(true)){guard();arm();return}
+  if(history.state?.g||CW)return;
+  armExit();
 });
 $('#pinb').addEventListener('click',()=>{cur.pinned=!cur.pinned;touch(cur,true);paint();toast(cur.pinned?'ピン留めしました':'ピンを外しました')});
 
@@ -1375,7 +1384,7 @@ $('#q').addEventListener('input',e=>{query=e.target.value.trim();$('#qx').classL
 $('#qx').addEventListener('click',e=>{e.preventDefault();$('#q').value='';query='';$('#qx').classList.remove('show');render();$('#q').focus()});
 $('#view').addEventListener('click',()=>{view=view==='grid'?'list':'grid';try{localStorage.setItem(LV,view)}catch(e){}render()});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if($('#dlg').classList.contains('open'))$('#dlgn').click();else if(closeVw()){}else if(sel&&!$('#sheet').classList.contains('open')){endSel()}else if(!closeSheet()&&cur)closeNote()}
+  if(e.key==='Escape'&&!cw){if($('#dlg').classList.contains('open'))$('#dlgn').click();else if(closeVw()){}else if(sel&&!$('#sheet').classList.contains('open')){endSel()}else if(!closeSheet()&&cur)closeNote()}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 new MutationObserver(()=>{if(!cur)document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.body).backgroundColor}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
@@ -1401,7 +1410,7 @@ window.memoRelayout=relayout;
 seedHist();
 render();
 connect();
-takeShare().finally(guard);
+takeShare().finally(()=>{guard();arm()});
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
   // a new version took over: reload when nothing is being edited
