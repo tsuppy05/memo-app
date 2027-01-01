@@ -1,0 +1,13 @@
+{
+  "name": "memo-app",
+  "version": "1.0.0",
+  "description": "自分専用のメモ帳（PWA）",
+  "scripts": {
+    "build": "esbuild src/backend.js --bundle --minify --format=iife --target=es2020 --outfile=backend.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1"
+  },
+  "private": true
+}
