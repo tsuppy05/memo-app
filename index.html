@@ -290,6 +290,19 @@ body.dragging{overscroll-behavior:none}
 .loginbox button.go{background:var(--acc);color:var(--acc-ink)}
 #sync{cursor:pointer}
 img.missing{opacity:0}
+/* swipe */
+.card,.it .cv{touch-action:pan-y}
+.swiping{position:relative;z-index:2;will-change:transform}
+/* list card footer */
+.card .cfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.card .cfoot .more{margin-top:0}
+.card .reset{margin-left:auto;font-size:calc(13px*var(--fz));font-weight:700;color:var(--acc);padding:6px 10px;margin-right:-6px;border-radius:10px;background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.card.tint .reset{color:#2748d6;background:rgba(255,255,255,.6)}
+.card .reset:active{transform:scale(.94)}
+/* settings tabs */
+.stabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--field);margin:0 0 14px}
+.stabs button{flex:1;height:40px;border-radius:11px;font-weight:700;font-size:calc(14px*var(--fz));color:var(--sub)}
+.stabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 </style>
 </head>
 <body>
@@ -354,7 +367,7 @@ img.missing{opacity:0}
 
 <script>
 {
-const APPV='6';
+const APPV='7';
 const COLORS=[['none','なし'],['yellow','黄'],['pink','ピンク'],['blue','青'],['green','緑'],['purple','紫']];
 const LS='memo.notes.v1',LV='memo.view.v1',LK='memo.skin.v1';
 const SKINS=[['basic','ベーシック','すっきり白と青'],['sakura','さくら','やわらかな丸文字'],['sora','そら','水色と丸文字'],['lavender','ラベンダー','薄紫でやさしく'],['washi','和紙','明朝体と藍色'],['night','ナイト','目にやさしい暗色']];
@@ -479,7 +492,8 @@ function cardList(n){
   const open=a.filter(x=>!x.d),sh=a.slice(0,15);
   const li=x=>`<li data-ck="${x.i}" role="checkbox" aria-checked="${x.d}" class="${x.d?'dn':''}"><span class="bx">${CHK}</span><span class="t">${hl(x.t)}</span></li>`;
   const more=a.length-sh.length;
-  return `<ul class="cl">${sh.map(li).join('')}</ul>`+(more>0?`<div class="more">ほか${more}件</div>`:'')+(!open.length?'<div class="more">すべて完了</div>':'');
+  const done=a.length-open.length,foot=[more>0?`ほか${more}件`:'',!open.length?'すべて完了':''].filter(Boolean).join('・'),rs=done&&!n.deleted;
+  return `<ul class="cl">${sh.map(li).join('')}</ul>`+(foot||rs?`<div class="cfoot"><span class="more">${foot}</span>${rs?'<span class="reset" role="button" data-reset>すべて戻す</span>':''}</div>`:'');
 }
 function card(n){
   const title=n.title.trim(),body=n.list?'':preview(n.body);
@@ -661,7 +675,7 @@ function connect(){
       if(!u){if(col){location.reload();return}setSync('');renderLogin();setTimeout(autoPurge,1500);return}
       if(uid===u.uid)return;
       uid=u.uid;startSync();renderLogin();
-      if($('#sheet').classList.contains('open')&&$('#sheet .acc'))$('#skinb').click();
+      if($('#sheet').classList.contains('open')&&$('#sheet .stabs'))openSettings();
     });
   };
   if(window.memoBackend)go();else addEventListener('memo-backend',go,{once:true});
@@ -826,12 +840,14 @@ let iT=null,iXY=null,iFired=false,iRow=null,idrag=null;
 $('#cl').addEventListener('pointerdown',e=>{
   const cv=e.target.closest('.cv');if(!cv||e.button>0)return;
   iRow=cv.closest('.it');iFired=false;iXY=[e.clientX,e.clientY];lastXY=[e.clientX,e.clientY];clearTimeout(iT);
+  swStart(iRow,e,'item');
   iT=setTimeout(()=>{iFired=true;try{navigator.vibrate?.(15)}catch(err){}beginItemDrag()},420);
 });
 $('#cl').addEventListener('contextmenu',e=>{if(e.target.closest('.cv'))e.preventDefault()});
 $('#cl').addEventListener('click',e=>{
   const cv=e.target.closest('.cv');if(!cv)return;
   if(iFired){iFired=false;return}
+  if(Date.now()-swJust<400)return;
   const t=cv.parentNode.querySelector('.itx');t.focus();t.setSelectionRange(t.value.length,t.value.length);
 });
 window.addEventListener('pointermove',e=>{
@@ -1059,10 +1075,18 @@ function closeSheet(){const o=$('#sheet').classList.contains('open');$('#sheet')
 $('#scrim').addEventListener('click',closeSheet);
 const BKI={dl:'<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',txt:'<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg>',up:'<svg viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></svg>'};
 const BKHTML=()=>`<h4>バックアップ</h4><div class="bk"><button data-bk="json">${BKI.dl}すべてのメモを書き出す（バックアップ用）</button><button data-bk="txt">${BKI.txt}テキストで書き出す（読む用）</button><button data-bk="imp">${BKI.up}バックアップから読み込む</button></div><p class="bknote">バックアップには画像も入ります。前のメモ帳（claude.ai）で書き出したファイルも読み込めます。</p><p class="bknote" style="text-align:center">バージョン ${APPV}</p>`;
-$('#skinb').addEventListener('click',()=>{
-  openSheet('<h4>文字の大きさ</h4><div class="fzs">'+FZ.map(([v,l,px])=>`<button class="fz" data-fz="${v}" aria-pressed="${fz===v}"><b style="font-size:${px}px">あ</b><small>${l}</small></button>`).join('')+'</div><p class="fzp">買い物リストを作って、週末の予定もメモしておく。</p><h4>背景色</h4><div class="bgs">'+BGS.map(([k,l,c])=>`<button class="bgo" data-bg="${k}" aria-pressed="${bg===k}"><span style="${c?'background:'+c:''}" class="${c?'':'auto'}"></span><small>${l}</small></button>`).join('')+'</div><h4>テーマ</h4><div class="skins">'+SKINS.map(([k,l,d])=>`<button class="sk" data-sk="${k}" ${k==='basic'?'':`data-skin="${k}"`} aria-pressed="${skin===k}"><b>${l}<i></i></b><span class="mini"><span><em></em></span><span><em></em></span><span><em></em></span></span><small>${d}</small></button>`).join('')+'</div>'+BKHTML());
-  $('#sheet .grip').insertAdjacentHTML('afterend',ACCHTML());
-});
+let setTab='view';
+function openSettings(){
+  const tabs=BE?.configured?'<div class="stabs" role="tablist"><button role="tab" data-stab="view">表示</button><button role="tab" data-stab="data">同期とバックアップ</button></div>':'<div class="stabs" role="tablist"><button role="tab" data-stab="view">表示</button><button role="tab" data-stab="data">バックアップ</button></div>';
+  openSheet(tabs+'<div data-pane="view">'+'<h4>文字の大きさ</h4><div class="fzs">'+FZ.map(([v,l,px])=>`<button class="fz" data-fz="${v}" aria-pressed="${fz===v}"><b style="font-size:${px}px">あ</b><small>${l}</small></button>`).join('')+'</div><p class="fzp">買い物リストを作って、週末の予定もメモしておく。</p><h4>背景色</h4><div class="bgs">'+BGS.map(([k,l,c])=>`<button class="bgo" data-bg="${k}" aria-pressed="${bg===k}"><span style="${c?'background:'+c:''}" class="${c?'':'auto'}"></span><small>${l}</small></button>`).join('')+'</div><h4>テーマ</h4><div class="skins">'+SKINS.map(([k,l,d])=>`<button class="sk" data-sk="${k}" ${k==='basic'?'':`data-skin="${k}"`} aria-pressed="${skin===k}"><b>${l}<i></i></b><span class="mini"><span><em></em></span><span><em></em></span><span><em></em></span></span><small>${d}</small></button>`).join('')+'</div>'+'</div><div data-pane="data">'+ACCHTML()+BKHTML()+'</div>');
+  showTab(setTab);
+}
+function showTab(t){
+  setTab=t;
+  for(const b of $('#sheet').querySelectorAll('[data-stab]'))b.setAttribute('aria-selected',b.dataset.stab===t);
+  for(const p of $('#sheet').querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==t;
+}
+$('#skinb').addEventListener('click',openSettings);
 $('#colb').addEventListener('click',()=>{
   openSheet('<h4>色</h4><div class="swatches">'+COLORS.map(([k,l])=>`<button class="sw" data-c="${k}" aria-label="${l}" aria-pressed="${(cur.color||'none')===k}"><span style="background:${k==='none'?'var(--bg)':`var(--c-${k})`}"></span></button>`).join('')+'</div>');
 });
@@ -1073,6 +1097,8 @@ $('#moreb').addEventListener('click',()=>{
 });
 $('#sheet').addEventListener('click',async e=>{
   if(await tagClick(e))return;
+  const stb=e.target.closest('[data-stab]');
+  if(stb){showTab(stb.dataset.stab);$('#sheet').scrollTop=0;return}
   const ac=e.target.closest('[data-acc]');
   if(ac){if(ac.dataset.acc==='in'){closeSheet();doLogin()}else doLogout();return}
   const bk=e.target.closest('[data-bk]');
@@ -1281,11 +1307,49 @@ $('#vwd').addEventListener('click',async()=>{
 });
 
 /* ---------- home events ---------- */
+/* ---------- swipe: a card to the trash, a list item away ---------- */
+let sw=null,swJust=0;
+function swStart(el,e,kind){sw={el,kind,x0:e.clientX,y0:e.clientY,dx:0,on:false}}
+function swMove(e){
+  const dx=e.clientX-sw.x0,dy=e.clientY-sw.y0;
+  if(!sw.on){
+    if(Math.abs(dx)>14&&Math.abs(dx)>Math.abs(dy)*1.6){sw.on=true;sw.el.style.transition='none';sw.el.classList.add('swiping')}
+    else{if(Math.abs(dy)>14)sw=null;return false}
+  }
+  sw.dx=dx;const w=sw.el.offsetWidth;
+  sw.el.style.transform=`translateX(${dx}px)`;sw.el.style.opacity=String(Math.max(.3,1-Math.abs(dx)/w));
+  return true;
+}
+function swEnd(cancel){
+  const s=sw;sw=null;if(!s||!s.on)return;
+  swJust=Date.now();
+  const el=s.el,w=el.offsetWidth;el.style.transition='transform .2s,opacity .2s';
+  if(!cancel&&Math.abs(s.dx)>w*.35){
+    el.style.transform=`translateX(${Math.sign(s.dx)*w*1.15}px)`;el.style.opacity='0';
+    try{navigator.vibrate?.(10)}catch(err){}
+    setTimeout(()=>swiped(s),190);
+  }else{el.style.transform='';el.style.opacity='';setTimeout(()=>{el.style.transition='';el.classList.remove('swiping')},220)}
+}
+function swiped(s){
+  if(s.kind==='card'){
+    const n=notes[s.el.dataset.id];if(!n){render();return}
+    const pin=n.pinned;n.deleted=true;n.pinned=false;touch(n);
+    toast('ゴミ箱へ移動しました',()=>{n.deleted=false;n.pinned=pin;touch(n)});
+  }else{
+    const i=ri(s.el),old=items.slice();if(!items[i]){renderList();return}
+    items.splice(i,1);listEdited();renderList();
+    toast('項目を削除しました',()=>{items=old;listEdited();renderList()});
+  }
+}
+window.addEventListener('pointermove',e=>{if(sw&&!lpFired&&!iFired&&!drag&&!idrag&&swMove(e)){clearTimeout(lpT);clearTimeout(iT)}},true);
+window.addEventListener('pointerup',()=>swEnd(false),true);
+window.addEventListener('pointercancel',()=>swEnd(true),true);
 $('#fab').addEventListener('click',()=>{const n=blankNote(false);notes[n.id]=n;openNote(n,'now')});
 let lpT=null,lpXY=null,lpFired=false,lpDown=false,lpId=null,drag=null;
 $('#out').addEventListener('pointerdown',e=>{
   const c=e.target.closest('.card');if(!c||e.button>0)return;
   lpFired=false;lpDown=true;lpId=c.dataset.id;lpXY=[e.clientX,e.clientY];clearTimeout(lpT);
+  if(!sel&&filter!=='trash')swStart(c,e,'card');
   lpT=setTimeout(()=>{lpFired=true;try{navigator.vibrate?.(15)}catch(err){}
     lpXY=[...lastXY];if(!sel)startSel(lpId);else toggleSel(lpId)},450);
 });
@@ -1341,6 +1405,10 @@ $('#out').addEventListener('contextmenu',e=>{if(e.target.closest('.card'))e.prev
 $('#out').addEventListener('click',e=>{
   const c=e.target.closest('.card');if(!c||!notes[c.dataset.id])return;
   if(lpFired){lpFired=false;return}
+  if(Date.now()-swJust<400)return;
+  if(e.target.closest('[data-reset]')&&!sel&&filter!=='trash'){
+    const n=notes[c.dataset.id],old=n.body,a=parse(n.body);a.forEach(x=>x.d=false);n.body=ser(a);touch(n);
+    toast('チェックをすべて外しました',()=>{n.body=old;touch(n)});return}
   const ck=e.target.closest('[data-ck]');
   if(ck&&!sel&&filter!=='trash'){const n=notes[c.dataset.id],a=parse(n.body),i=+ck.dataset.ck;if(a[i]){a[i].d=!a[i].d;if(a[i].d)remember(a[i].t,n.id);n.body=ser(a);try{navigator.vibrate?.(8)}catch(err){}touch(n)}return}
   if(sel)toggleSel(c.dataset.id);else openNote(notes[c.dataset.id],false);
