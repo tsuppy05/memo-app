@@ -1,5 +1,5 @@
 // Offline support and the Android share target.
-const V = 'memo-v5';
+const V = 'memo-v6';
 const CORE = ['./', 'index.html', 'backend.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const FONTS = 'memo-fonts';
 

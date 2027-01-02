@@ -354,7 +354,7 @@ img.missing{opacity:0}
 
 <script>
 {
-const APPV='5';
+const APPV='6';
 const COLORS=[['none','なし'],['yellow','黄'],['pink','ピンク'],['blue','青'],['green','緑'],['purple','紫']];
 const LS='memo.notes.v1',LV='memo.view.v1',LK='memo.skin.v1';
 const SKINS=[['basic','ベーシック','すっきり白と青'],['sakura','さくら','やわらかな丸文字'],['sora','そら','水色と丸文字'],['lavender','ラベンダー','薄紫でやさしく'],['washi','和紙','明朝体と藍色'],['night','ナイト','目にやさしい暗色']];
@@ -405,6 +405,7 @@ const ICON={
   grid:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>',
   list:'<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="5" rx="2"/><rect x="4" y="14" width="16" height="5" rx="2"/></svg>',
   pin:'<svg class="pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z" fill="currentColor"/></svg>',
+  send:'<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/></svg>',
   copy:'<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
   trash:'<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
   dup:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
@@ -448,10 +449,13 @@ function fmt(t){
   if(d.getFullYear()===n.getFullYear())return (d.getMonth()+1)+'月'+d.getDate()+'日';
   return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate();
 }
+// search ignores katakana/hiragana, upper/lower case and full/half width; each character maps to one
+const fold=s=>String(s??'').replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[\uff01-\uff5e]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/\u3000/g,' ').replace(/[A-Z]/g,c=>c.toLowerCase());
 function hl(text){
-  const t=esc(text);if(!query)return t;
-  const q=esc(query).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  return t.replace(new RegExp(q,'gi'),m=>'<mark>'+m+'</mark>');
+  text=String(text??'');if(!query)return esc(text);
+  const f=fold(text),q=fold(query);let out='',i=0,k;
+  while(q&&(k=f.indexOf(q,i))>=0){out+=esc(text.slice(i,k))+'<mark>'+esc(text.slice(k,k+q.length))+'</mark>';i=k+q.length}
+  return out+esc(text.slice(i));
 }
 const preview=b=>b.split('\n').map(l=>l.replace(/^\[ \] /,'□ ').replace(/^\[x\] /i,'■ ')).join('\n').trim();
 
@@ -501,7 +505,7 @@ function render(){
   if(filter==='pinned')list=list.filter(n=>n.pinned);
   else if(filter.startsWith('tag:'))list=list.filter(n=>(n.tags||[]).includes(filter.slice(4)));
   else if(COLORS.some(c=>c[0]===filter)&&filter!=='all')list=list.filter(n=>n.color===filter);
-  if(query){const q=query.toLowerCase();list=list.filter(n=>(n.title+'\n'+n.body+'\n'+(n.tags||[]).join(' ')).toLowerCase().includes(q))}
+  if(query){const q=fold(query);list=list.filter(n=>fold(n.title+'\n'+n.body+'\n'+(n.tags||[]).join(' ')).includes(q))}
   list.sort(filter==='trash'?(a,b)=>b.updated-a.updated:(a,b)=>okey(b)-okey(a));
   shown=list.map(n=>n.id);
   $('#trashbar').innerHTML=filter==='trash'&&list.length?'<div class="trashnote"><span>30日たつと自動で削除されます。タップで中身の確認・復元</span><button id="empty">ゴミ箱を空にする</button></div>':'';
@@ -1065,7 +1069,7 @@ $('#colb').addEventListener('click',()=>{
 $('#moreb').addEventListener('click',()=>{
   openSheet(cur.deleted
     ?`<button class="mi" data-a="restore">${ICON.restore}復元する</button><button class="mi danger" data-a="purge">${ICON.trash}完全に削除</button>`
-    :`<button class="mi" data-a="copy">${ICON.copy}本文をコピー</button><button class="mi" data-a="dup">${ICON.dup}複製</button><button class="mi danger" data-a="del">${ICON.trash}ゴミ箱へ移動</button>`);
+    :(navigator.share?`<button class="mi" data-a="send">${ICON.send}ほかのアプリに送る</button>`:'')+`<button class="mi" data-a="copy">${ICON.copy}本文をコピー</button><button class="mi" data-a="dup">${ICON.dup}複製</button><button class="mi danger" data-a="del">${ICON.trash}ゴミ箱へ移動</button>`);
 });
 $('#sheet').addEventListener('click',async e=>{
   if(await tagClick(e))return;
@@ -1084,8 +1088,18 @@ $('#sheet').addEventListener('click',async e=>{
   if(sw){cur.color=sw.dataset.c==='none'?'':sw.dataset.c;touch(cur,true);paint();closeSheet();return}
   const a=e.target.closest('.mi')?.dataset.a;if(!a)return;
   closeSheet();
+  const txt=(cur.title.trim()?cur.title+'\n\n':'')+(cur.list?items.filter(x=>x.t.trim()).map(x=>(x.d?'☑ ':'☐ ')+x.t).join('\n'):cur.body);
+  if(a==='send'){
+    const d={text:txt};if(cur.title.trim())d.title=cur.title.trim();
+    // images go along when the receiving apps can take files
+    try{
+      const fs=[];for(const im of (cur.images||[]).slice(0,10)){const b=await BE?.images.blob(im.id);if(b)fs.push(new File([b],'memo-'+(fs.length+1)+'.'+((b.type.split('/')[1]||'jpg').replace('jpeg','jpg')),{type:b.type||'image/jpeg'}))}
+      if(fs.length&&navigator.canShare?.({files:fs}))d.files=fs;
+    }catch(err){}
+    try{await navigator.share(d)}catch(err){if(err?.name!=='AbortError')toast('送れませんでした')}
+    return;
+  }
   if(a==='copy'){
-    const txt=(cur.title.trim()?cur.title+'\n\n':'')+(cur.list?items.filter(x=>x.t.trim()).map(x=>(x.d?'☑ ':'☐ ')+x.t).join('\n'):cur.body);
     try{await navigator.clipboard.writeText(txt);toast('コピーしました')}catch(err){toast('コピーできませんでした')}
   }else if(a==='dup'){
     const n={...cur,id:uidGen(),title:cur.title?cur.title+' のコピー':'',created:Date.now(),pinned:false,synced:false};
@@ -1410,6 +1424,13 @@ window.memoRelayout=relayout;
 seedHist();
 render();
 connect();
+function takeNew(){
+  const k=new URLSearchParams(location.search).get('new');if(!k)return;
+  history.replaceState(null,'',location.pathname);
+  if(filter!=='all'){filter='all';render()}
+  const n=blankNote(k==='list');notes[n.id]=n;openNote(n,'now');
+}
+takeNew();
 takeShare().finally(()=>{guard();arm()});
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
